@@ -166,20 +166,28 @@ All databases under `settings/apps/` are discovered, displayed, and layered
 the same way as core settings databases. App setting commands require
 `--database` because app tables are owned by the app.
 
-The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`,
+The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`, `statusbar.battery_type`,
 `dock.position`, and an `icons` table. `statusbar.size` defaults to 30 px and
 accepts values from 29 to 128 px. For comparison, a standard Windows 10/11
 taskbar is usually about 48 px at 100% display scaling. Icon settings include
 `icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
 `icons.stroke_color`. The supported icon styles are `normal`, `light`, `dark`,
 and `single_color`; colors accept any standard `#RGB`, `#RGBA`, `#RRGGBB`, or
-`#RRGGBBAA` value.
+`#RRGGBBAA` value. Window and dock frames: `wm.corner_radius` (0–32),
+`wm.stroke` / `dock.stroke` / `dock.blur` (`0` off, `1` on), `wm.stroke_color` /
+`dock.stroke_color` (hex), `wm.stroke_size` / `dock.stroke_size` (1–16 px), `wm.type`
+(`1` stacking, `2` tiling, higher numbers reserved for the other layouts in the design) and
+`dock.type` (dock style, `1` and up). Unknown `type` numbers are valid in the database; the
+consumer falls back to `1`. `statusbar.battery_type` picks the battery indicator style: `1` shows
+the percentage next to the battery, `2` inside it and `3` hides it; higher numbers are reserved
+for future styles, and a status bar that does not know a style falls back to `1`.
 The keyboard manager stores its configuration in the `keyboard` table:
 
 ```bash
 vamorasys settings get statusbar.size
 vamorasys settings set statusbar.size 36
 vamorasys settings set statusbar.transparency true
+vamorasys settings set statusbar.battery_type 2
 vamorasys settings set dock.position left
 vamorasys settings set keyboard.layouts us,fr
 ```

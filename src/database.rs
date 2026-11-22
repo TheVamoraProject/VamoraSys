@@ -47,7 +47,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const VAMIFY_DEFAULTS: [DefaultSetting; 39] = [
+const VAMIFY_DEFAULTS: [DefaultSetting; 50] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -222,6 +222,40 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 39] = [
         value: "click",
         value_type: "string",
     },
+    // Window frame. stroke is 0 (off) / 1 (on); stroke_size is in px.
+    // type = how windows are organised: 1 stacking, 2 tiling, 3+ reserved for
+    // the other layouts in the design. Any number >= 1 is accepted so newer
+    // databases stay valid; a compositor that does not know a type uses 1.
+    DefaultSetting {
+        table: "wm",
+        key: "corner_radius",
+        value: "12",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke",
+        value: "0",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke_color",
+        value: "#3f3f46",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke_size",
+        value: "1",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "type",
+        value: "1",
+        value_type: "integer",
+    },
     DefaultSetting {
         table: "bootloader",
         key: "timeout",
@@ -246,11 +280,53 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 39] = [
         value: "false",
         value_type: "boolean",
     },
+    // Battery indicator style. 1 = percentage next to the battery, 2 = percentage
+    // inside it, 3 = no percentage; 4 and up are reserved for future styles. Any
+    // number is accepted on purpose: the status bar falls back to 1 for a style
+    // it does not know, so an older bar keeps working with a newer database.
+    DefaultSetting {
+        table: "statusbar",
+        key: "battery_type",
+        value: "1",
+        value_type: "integer",
+    },
     DefaultSetting {
         table: "dock",
         key: "position",
         value: "bottom",
         value_type: "string",
+    },
+    // Dock frame. stroke is 0 (off) / 1 (on); blur is 0 (off) / 1 (on);
+    // type picks the dock style (1 and up, unknown types fall back to 1).
+    DefaultSetting {
+        table: "dock",
+        key: "stroke",
+        value: "0",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "dock",
+        key: "stroke_color",
+        value: "#3f3f46",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "dock",
+        key: "stroke_size",
+        value: "1",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "dock",
+        key: "blur",
+        value: "0",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "dock",
+        key: "type",
+        value: "1",
+        value_type: "integer",
     },
     DefaultSetting {
         table: "keyboard",
@@ -505,6 +581,13 @@ pub fn validate_setting_value(
         ("icons", "style") if !matches!(value, "normal" | "light" | "dark" | "single_color") => {
             invalid("must be one of: normal, light, dark, single_color")
         }
+        ("wm" | "dock", "stroke_color") if !is_hex_color(value) => {
+            invalid("must be a #RRGGBB or #RRGGBBAA color")
+        }
+        ("wm", "corner_radius") => bounded_integer(value, 0, 32, table, key),
+        ("wm" | "dock", "stroke" | "blur") => bounded_integer(value, 0, 1, table, key),
+        ("wm" | "dock", "stroke_size") => bounded_integer(value, 1, 16, table, key),
+        ("wm" | "dock", "type") => bounded_integer(value, 1, i64::MAX, table, key),
         ("icons", "bg_color" | "stroke_color") if !is_hex_color(value) => {
             invalid("must be a #RRGGBB or #RRGGBBAA color")
         }
@@ -520,6 +603,7 @@ pub fn validate_setting_value(
         }
         ("bootloader", "timeout") => bounded_integer(value, 0, 60, table, key),
         ("statusbar", "size") => bounded_integer(value, 29, 128, table, key),
+        ("statusbar", "battery_type") => bounded_integer(value, 1, i64::MAX, table, key),
         ("dock", "position") if !matches!(value, "top" | "bottom" | "left" | "right") => {
             invalid("must be one of: top, bottom, left, right")
         }
@@ -874,7 +958,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 39);
+        assert_eq!(settings.len(), 50);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
@@ -930,6 +1014,28 @@ mod tests {
         );
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "size", "28",).is_err());
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "size", "129",).is_err());
+        for (t, k, v, ok) in [
+            ("wm", "corner_radius", "12", true), ("wm", "corner_radius", "33", false),
+            ("wm", "stroke", "1", true), ("wm", "stroke", "2", false), ("wm", "stroke", "true", false),
+            ("wm", "stroke_color", "#ff00aa", true), ("wm", "stroke_color", "red", false),
+            ("wm", "stroke_size", "3", true), ("wm", "stroke_size", "0", false),
+            ("wm", "type", "2", true), ("wm", "type", "50", true), ("wm", "type", "0", false),
+            ("dock", "stroke", "0", true), ("dock", "stroke", "-1", false),
+            ("dock", "stroke_color", "#12345678", true), ("dock", "stroke_color", "12", false),
+            ("dock", "stroke_size", "2", true), ("dock", "blur", "1", true), ("dock", "blur", "5", false),
+            ("dock", "type", "3", true), ("dock", "type", "0", false),
+        ] {
+            assert_eq!(
+                write_user_setting(&paths, VAMIFY_DATABASE, t, k, v,).is_ok(),
+                ok,
+                "{t}.{k} = {v}"
+            );
+        }
+        // battery_type: any whole number from 1 up (future styles), nothing below 1.
+        assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "battery_type", "2",).is_ok());
+        assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "battery_type", "99",).is_ok());
+        assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "battery_type", "0",).is_err());
+        assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "battery_type", "abc",).is_err());
         assert!(write_user_setting(
             &paths,
             VAMIFY_DATABASE,
