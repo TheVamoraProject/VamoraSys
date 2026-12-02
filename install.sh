@@ -59,6 +59,7 @@ run_privileged rm -rf -- "${SYSTEM_ROOT}/settings"
 run_privileged install -d -m 0755 -- "${SYSTEM_ROOT}"
 run_privileged install -d -m 0755 -- "$(dirname -- "${BINARY_PATH}")"
 run_privileged install -m 0755 -- "${SCRIPT_DIR}/target/release/vamorasys" "${BINARY_PATH}"
+run_privileged install -m 0755 -- "${SCRIPT_DIR}/target/release/vamorasysd" "$(dirname -- "${BINARY_PATH}")/vamorasysd"
 if [[ ! -e "${SYSTEM_ROOT}/vamora-release.vmf" && -f "${SCRIPT_DIR}/vamora-release.vmf" ]]; then
     run_privileged install -m 0644 -- "${SCRIPT_DIR}/vamora-release.vmf" "${SYSTEM_ROOT}/vamora-release.vmf"
 fi

@@ -55,4 +55,5 @@ fi
 
 run_privileged install -d -m 0755 -- "$(dirname -- "${BINARY_PATH}")"
 run_privileged install -m 0755 -- "${SCRIPT_DIR}/target/release/vamorasys" "${BINARY_PATH}"
+run_privileged install -m 0755 -- "${SCRIPT_DIR}/target/release/vamorasysd" "$(dirname -- "${BINARY_PATH}")/vamorasysd"
 echo "Updated ${BINARY_PATH}; existing VamoraSys data was preserved."

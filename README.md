@@ -1,5 +1,7 @@
 # VamoraSys
 
+<img src="docs/vamorasys-cli.png" alt="vamorasys settings commands" width="640">
+
 VamoraSys is native Rust Linux system middleware exposed through the
 `vamorasys` CLI. It resolves system defaults from `/etc/VamoraSys/settings`
 with writable per-user overrides from `~/.VamoraSys/settings`.
@@ -166,28 +168,20 @@ All databases under `settings/apps/` are discovered, displayed, and layered
 the same way as core settings databases. App setting commands require
 `--database` because app tables are owned by the app.
 
-The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`, `statusbar.battery_type`,
+The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`,
 `dock.position`, and an `icons` table. `statusbar.size` defaults to 30 px and
-accepts values from 29 to 128 px. For comparison, a standard Windows 10/11
+accepts any value from 29 px up, with no maximum. For comparison, a standard Windows 10/11
 taskbar is usually about 48 px at 100% display scaling. Icon settings include
 `icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
 `icons.stroke_color`. The supported icon styles are `normal`, `light`, `dark`,
 and `single_color`; colors accept any standard `#RGB`, `#RGBA`, `#RRGGBB`, or
-`#RRGGBBAA` value. Window and dock frames: `wm.corner_radius` (0–32),
-`wm.stroke` / `dock.stroke` / `dock.blur` (`0` off, `1` on), `wm.stroke_color` /
-`dock.stroke_color` (hex), `wm.stroke_size` / `dock.stroke_size` (1–16 px), `wm.type`
-(`1` stacking, `2` tiling, higher numbers reserved for the other layouts in the design) and
-`dock.type` (dock style, `1` and up). Unknown `type` numbers are valid in the database; the
-consumer falls back to `1`. `statusbar.battery_type` picks the battery indicator style: `1` shows
-the percentage next to the battery, `2` inside it and `3` hides it; higher numbers are reserved
-for future styles, and a status bar that does not know a style falls back to `1`.
+`#RRGGBBAA` value.
 The keyboard manager stores its configuration in the `keyboard` table:
 
 ```bash
 vamorasys settings get statusbar.size
 vamorasys settings set statusbar.size 36
 vamorasys settings set statusbar.transparency true
-vamorasys settings set statusbar.battery_type 2
 vamorasys settings set dock.position left
 vamorasys settings set keyboard.layouts us,fr
 ```
@@ -198,6 +192,18 @@ themes must be `light`, `dark`, or `system`; dock positions must be `top`,
 are checked against their supported ranges. Unknown settings in core databases
 are rejected. App databases remain extensible because each app owns and
 defines its own settings schema.
+
+`homescreen.unlock_animation` and `startmenu.animation` pick the animation by number: 1 (default)
+or higher, with no upper limit. Althyn plays the animation with that number.
+
+`appearance.panel_style` (`normal`, `blur`, `tint` or `accent`; default `tint`) sets how the
+start menu, calendar, notifications, tray, control center and launcher are drawn: solid,
+blurred wallpaper, blurred and tinted dark/light, or tinted with the accent color as well.
+
+`keyboard.startmenu_key` picks the key that opens the start menu. `super` (the Windows key,
+default), `ctrl` and `alt` open it when tapped on their own. Other values: `alt+space`,
+`ctrl+space`, `copilot` (the Copilot key), `menu`, `pause`, `scrolllock`, `f13` to `f24`
+(spare keys), `launch1` to `launch9` (launcher keys) or `none`. Althyn reads it.
 
 `homescreen.grid` is the exception to range checks: it takes any `WIDTHxHEIGHT` of whole numbers
 (`4x6`, `13x6`, `20x20`, ...). VamoraOS runs on very different devices, so VamoraSys only checks the shape and
@@ -230,6 +236,27 @@ Add `--json` before or after the command to receive valid pretty-printed JSON
 for status, settings, initialization, and errors. JSON output never contains
 terminal color escape codes. `settings tables` identifies the per-user owner
 by account name instead of the generic word `user`.
+
+## Daemon (`vamorasysd`)
+
+Apps used to run `vamorasys settings get ...` on a timer. `vamorasysd` replaces
+that: it keeps every effective setting in memory, notices when a database
+changes (including from `vamorasys settings set`), and tells apps.
+
+- Session D-Bus: name `service.vamora.sys`, path `/service/vamora/sys`
+- `Get(key) -> s` (`"table.key"`, e.g. `appearance.panel_style`; also `device.form_factor`; `""` if unset)
+- `Has(key) -> b`, `GetAll() -> a{ss}`, `Reload()`
+- signal `Changed(key, value)`; `key = "*"` means "re-read everything"
+- Writing stays with the CLI. The CLI and its output are unchanged, so older apps keep working.
+- Apps that can't reach the daemon fall back to the CLI automatically.
+
+```sh
+vamorasysd &                         # started by the Althyn session scripts
+busctl --user call service.vamora.sys /service/vamora/sys service.vamora.sys Get s appearance.theme
+```
+
+Rust programs in Althyn use `althyn_common::sys::get("appearance.theme")` and
+`althyn_common::sys::version()` (a counter that moves on every change).
 
 ## Installation and updates
 
