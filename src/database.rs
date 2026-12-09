@@ -48,7 +48,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const VAMIFY_DEFAULTS: [DefaultSetting; 43] = [
+const VAMIFY_DEFAULTS: [DefaultSetting; 51] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -124,7 +124,7 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 43] = [
     DefaultSetting {
         table: "icons",
         key: "corner_radius",
-        value: "8",
+        value: "25",
         value_type: "integer",
     },
     DefaultSetting {
@@ -240,6 +240,54 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 43] = [
         key: "focus_mode",
         value: "click",
         value_type: "string",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "mode",
+        value: "stacking",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "corner_radius_top_left",
+        value: "12",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "corner_radius_top_right",
+        value: "12",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "corner_radius_bottom_left",
+        value: "12",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "corner_radius_bottom_right",
+        value: "12",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke",
+        value: "0",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke_color",
+        value: "#7dd3fc",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "wm",
+        key: "stroke_size",
+        value: "1",
+        value_type: "integer",
     },
     DefaultSetting {
         table: "bootloader",
@@ -529,7 +577,8 @@ pub fn validate_setting_value(
             invalid("must be one of: normal, blur, tint, accent")
         }
         ("appearance", "font_size") => bounded_integer(value, 8, 72, table, key),
-        ("icons", "corner_radius") => bounded_integer(value, 0, 32, table, key),
+        // percent of the icon: 1 = almost square, 100 = full circle
+        ("icons", "corner_radius") => bounded_integer(value, 1, 100, table, key),
         ("icons", "style") if !matches!(value, "normal" | "light" | "dark" | "single_color") => {
             invalid("must be one of: normal, light, dark, single_color")
         }
@@ -546,6 +595,15 @@ pub fn validate_setting_value(
         ("wm", "focus_mode") if !matches!(value, "click" | "sloppy" | "focus") => {
             invalid("must be one of: click, sloppy, focus")
         }
+        ("wm", "mode") if !matches!(value, "monocle" | "master-stack" | "stacking" | "tiling" | "overview") => {
+            invalid("must be one of: monocle, master-stack, stacking, tiling, overview")
+        }
+        ("wm", "corner_radius_top_left" | "corner_radius_top_right" | "corner_radius_bottom_left" | "corner_radius_bottom_right") => {
+            min_integer(value, 0, table, key)
+        }
+        ("wm", "stroke") if !matches!(value, "0" | "1") => invalid("must be 0 or 1"),
+        ("wm", "stroke_color") if !is_hex_color(value) => invalid("must be a #RRGGBB or #RRGGBBAA color"),
+        ("wm", "stroke_size") => min_integer(value, 0, table, key),
         ("bootloader", "timeout") => bounded_integer(value, 0, 60, table, key),
         ("statusbar", "size") => min_integer(value, 29, table, key),
         ("homescreen", "unlock_animation") | ("startmenu", "animation") => min_integer(value, 1, table, key),
@@ -931,7 +989,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 43);
+        assert_eq!(settings.len(), 51);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
@@ -985,6 +1043,14 @@ mod tests {
         assert!(
             write_user_setting(&paths, VAMIFY_DATABASE, "icons", "stroke_color", "#abc",).is_ok()
         );
+        // icon corner radius is a percentage: 1..=100
+        for (v, ok) in [("0", false), ("1", true), ("50", true), ("100", true), ("101", false)] {
+            assert_eq!(
+                write_user_setting(&paths, VAMIFY_DATABASE, "icons", "corner_radius", v).is_ok(),
+                ok,
+                "icons.corner_radius = {v}"
+            );
+        }
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "size", "28",).is_err());
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "size", "500",).is_ok());
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "startmenu", "animation", "0",).is_err());
@@ -1020,5 +1086,24 @@ mod tests {
             assert!(error.contains("WIDTHxHEIGHT"), "{bad}: {error}");
             assert!(!error.contains("from 1 to 12"), "{bad}: {error}");
         }
+    }
+
+    #[test]
+    fn wm_mode_corners_and_stroke_are_validated() {
+        let ok = |k: &str, v: &str| validate_setting_value(VAMIFY_DATABASE, "wm", k, v).is_ok();
+        for m in ["monocle", "master-stack", "stacking", "tiling", "overview"] {
+            assert!(ok("mode", m), "{m}");
+        }
+        for m in ["Tiling", "floating", "", "master_stack"] {
+            assert!(!ok("mode", m), "{m}");
+        }
+        for k in ["corner_radius_top_left", "corner_radius_top_right", "corner_radius_bottom_left", "corner_radius_bottom_right", "stroke_size"] {
+            assert!(ok(k, "0") && ok(k, "40"), "{k}");
+            assert!(!ok(k, "-1") && !ok(k, "abc") && !ok(k, "1.5"), "{k}");
+        }
+        assert!(ok("stroke", "0") && ok("stroke", "1"));
+        assert!(!ok("stroke", "2") && !ok("stroke", "true") && !ok("stroke", "-1"));
+        assert!(ok("stroke_color", "#7dd3fc") && ok("stroke_color", "#7dd3fcaa"));
+        assert!(!ok("stroke_color", "7dd3fc") && !ok("stroke_color", "red"));
     }
 }
