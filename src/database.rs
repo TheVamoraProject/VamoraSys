@@ -595,8 +595,8 @@ pub fn validate_setting_value(
         ("wm", "focus_mode") if !matches!(value, "click" | "sloppy" | "focus") => {
             invalid("must be one of: click, sloppy, focus")
         }
-        ("wm", "mode") if !matches!(value, "monocle" | "master-stack" | "stacking" | "tiling" | "overview") => {
-            invalid("must be one of: monocle, master-stack, stacking, tiling, overview")
+        ("wm", "mode") if !matches!(value, "monocle" | "master-stack" | "stacking" | "tiling" | "overview" | "recents") => {
+            invalid("must be one of: monocle, master-stack, stacking, tiling, overview, recents")
         }
         ("wm", "corner_radius_top_left" | "corner_radius_top_right" | "corner_radius_bottom_left" | "corner_radius_bottom_right") => {
             min_integer(value, 0, table, key)
@@ -1091,7 +1091,7 @@ mod tests {
     #[test]
     fn wm_mode_corners_and_stroke_are_validated() {
         let ok = |k: &str, v: &str| validate_setting_value(VAMIFY_DATABASE, "wm", k, v).is_ok();
-        for m in ["monocle", "master-stack", "stacking", "tiling", "overview"] {
+        for m in ["monocle", "master-stack", "stacking", "tiling", "overview", "recents"] {
             assert!(ok("mode", m), "{m}");
         }
         for m in ["Tiling", "floating", "", "master_stack"] {
