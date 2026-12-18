@@ -8,8 +8,9 @@ use thiserror::Error;
 pub const VAMIFY_DATABASE: &str = "vamify.db";
 pub const ACCESSIBILITY_DATABASE: &str = "accessibility.db";
 pub const CORE_DATABASES: [&str; 2] = [VAMIFY_DATABASE, ACCESSIBILITY_DATABASE];
-pub const VAMIFY_TABLES: [&str; 10] = [
+pub const VAMIFY_TABLES: [&str; 11] = [
     "appearance",
+    "display",
     "icons",
     "homescreen",
     "lockscreen",
@@ -48,7 +49,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const VAMIFY_DEFAULTS: [DefaultSetting; 51] = [
+const VAMIFY_DEFAULTS: [DefaultSetting; 52] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -120,6 +121,12 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 51] = [
         key: "icon_theme",
         value: "default",
         value_type: "string",
+    },
+    DefaultSetting {
+        table: "display",
+        key: "scale",
+        value: "1.0",
+        value_type: "real",
     },
     DefaultSetting {
         table: "icons",
@@ -577,6 +584,11 @@ pub fn validate_setting_value(
             invalid("must be one of: normal, blur, tint, accent")
         }
         ("appearance", "font_size") => bounded_integer(value, 8, 72, table, key),
+        // 1.0 = 100%; the compositor clamps to the same range
+        ("display", "scale") => match value.parse::<f64>() {
+            Ok(v) if (0.75..=3.0).contains(&v) => Ok("real"),
+            _ => invalid("must be a number from 0.75 to 3"),
+        },
         // percent of the icon: 1 = almost square, 100 = full circle
         ("icons", "corner_radius") => bounded_integer(value, 1, 100, table, key),
         ("icons", "style") if !matches!(value, "normal" | "light" | "dark" | "single_color") => {
@@ -989,7 +1001,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 51);
+        assert_eq!(settings.len(), 52);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
@@ -1049,6 +1061,13 @@ mod tests {
                 write_user_setting(&paths, VAMIFY_DATABASE, "icons", "corner_radius", v).is_ok(),
                 ok,
                 "icons.corner_radius = {v}"
+            );
+        }
+        for (v, ok) in [("0.5", false), ("0.75", true), ("1.25", true), ("3", true), ("3.5", false), ("big", false)] {
+            assert_eq!(
+                write_user_setting(&paths, VAMIFY_DATABASE, "display", "scale", v).is_ok(),
+                ok,
+                "display.scale = {v}"
             );
         }
         assert!(write_user_setting(&paths, VAMIFY_DATABASE, "statusbar", "size", "28",).is_err());

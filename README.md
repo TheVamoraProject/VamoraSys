@@ -172,7 +172,7 @@ The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`,
 `dock.position`, and an `icons` table. `statusbar.size` defaults to 30 px and
 accepts any value from 29 px up, with no maximum. For comparison, a standard Windows 10/11
 taskbar is usually about 48 px at 100% display scaling. Icon settings include
-`icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
+`display.scale` (1.0 = 100%), `icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
 `icons.stroke_color`. The supported icon styles are `normal`, `light`, `dark`,
 and `single_color`; colors accept any standard `#RGB`, `#RGBA`, `#RRGGBB`, or
 `#RRGGBBAA` value.
