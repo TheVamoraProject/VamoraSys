@@ -17,7 +17,7 @@ use database::{
     database_for_table, delete_user_setting, discover_databases, effective_settings,
     initialize_database, is_core_database, layer_settings, list_tables, required_database_tables,
     reset_system_setting, setting_from_default, sync_user_defaults, table_exists,
-    write_system_setting, write_user_setting, ACCESSIBILITY_DATABASE, CORE_DATABASES,
+    migrate_legacy_databases, write_system_setting, write_user_setting, SETTINGS_DATABASE, CORE_DATABASES,
     VAMIFY_DATABASE,
 };
 use release::{release_summary, ReleaseMetadata};
@@ -181,6 +181,8 @@ fn run(cli: Cli) -> Result<bool, AppError> {
     };
 
     let paths = SettingsPaths::from_environment().map_err(AppError::Message)?;
+    // The move to settings.db must happen before defaults are seeded, so old values win.
+    migrate_legacy_layout(&paths);
     if !running_as_root() {
         sync_user_defaults(&paths)?;
     }
@@ -200,6 +202,19 @@ fn run(cli: Cli) -> Result<bool, AppError> {
         Command::Initialize(args) => {
             run_initialize(&paths, args, cli.json)?;
             Ok(true)
+        }
+    }
+}
+
+/// Old layout (accessibility.db, keyboard/display/bootloader inside vamify.db) moves into
+/// settings.db. A directory we cannot write to is skipped; its owner migrates it.
+fn migrate_legacy_layout(paths: &SettingsPaths) {
+    for directory in [&paths.user_settings, &paths.system_settings] {
+        if let Err(error) = migrate_legacy_databases(directory) {
+            if !running_as_root() && directory == &paths.system_settings {
+                continue;
+            }
+            eprintln!("warning: could not migrate old settings in {}: {error}", directory.display());
         }
     }
 }
@@ -244,8 +259,8 @@ fn run_initialize(
             true,
         )?;
         initialize_database(
-            &paths.system_database(ACCESSIBILITY_DATABASE),
-            ACCESSIBILITY_DATABASE,
+            &paths.system_database(SETTINGS_DATABASE),
+            SETTINGS_DATABASE,
             true,
         )?;
         messages.push(format!(
@@ -257,8 +272,8 @@ fn run_initialize(
         fs::create_dir_all(&paths.user_settings)?;
         initialize_database(&paths.user_database(VAMIFY_DATABASE), VAMIFY_DATABASE, true)?;
         initialize_database(
-            &paths.user_database(ACCESSIBILITY_DATABASE),
-            ACCESSIBILITY_DATABASE,
+            &paths.user_database(SETTINGS_DATABASE),
+            SETTINGS_DATABASE,
             true,
         )?;
         messages.push(format!(
@@ -615,7 +630,7 @@ fn keyboard_status(paths: &SettingsPaths, json_output: bool) -> Result<(), AppEr
 
     if json_output {
         print_json(json!({
-            "database": VAMIFY_DATABASE,
+            "database": SETTINGS_DATABASE,
             "table": "keyboard",
             "layout": config.layout,
             "layouts": config.layouts,
@@ -940,7 +955,7 @@ fn keyboard_config(paths: &SettingsPaths) -> Result<KeyboardConfig, AppError> {
 }
 
 fn keyboard_setting(paths: &SettingsPaths, key: &str) -> Result<String, AppError> {
-    if let Some(value) = effective_value(paths, VAMIFY_DATABASE, "keyboard", key)? {
+    if let Some(value) = effective_value(paths, SETTINGS_DATABASE, "keyboard", key)? {
         return Ok(value);
     }
     setting_from_default("keyboard", key)
@@ -950,9 +965,9 @@ fn keyboard_setting(paths: &SettingsPaths, key: &str) -> Result<String, AppError
 
 fn write_keyboard_setting(paths: &SettingsPaths, key: &str, value: &str) -> Result<(), AppError> {
     if running_as_root() {
-        write_system_setting(paths, VAMIFY_DATABASE, "keyboard", key, value)?;
+        write_system_setting(paths, SETTINGS_DATABASE, "keyboard", key, value)?;
     } else {
-        write_user_setting(paths, VAMIFY_DATABASE, "keyboard", key, value)?;
+        write_user_setting(paths, SETTINGS_DATABASE, "keyboard", key, value)?;
     }
     Ok(())
 }
@@ -1712,7 +1727,7 @@ fn run_status(paths: &SettingsPaths, json_output: bool) -> Result<bool, AppError
         "factory settings directory",
     ));
     checks.push(check_database(paths, VAMIFY_DATABASE));
-    checks.push(check_database(paths, ACCESSIBILITY_DATABASE));
+    checks.push(check_database(paths, SETTINGS_DATABASE));
 
     let release = match ReleaseMetadata::read(paths) {
         Ok(metadata) => {

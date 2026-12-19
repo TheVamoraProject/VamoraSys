@@ -6,22 +6,23 @@ use std::path::Path;
 use thiserror::Error;
 
 pub const VAMIFY_DATABASE: &str = "vamify.db";
-pub const ACCESSIBILITY_DATABASE: &str = "accessibility.db";
-pub const CORE_DATABASES: [&str; 2] = [VAMIFY_DATABASE, ACCESSIBILITY_DATABASE];
-pub const VAMIFY_TABLES: [&str; 11] = [
+pub const SETTINGS_DATABASE: &str = "settings.db";
+pub const CORE_DATABASES: [&str; 2] = [VAMIFY_DATABASE, SETTINGS_DATABASE];
+/// vamify.db holds customization only: how the system looks.
+pub const VAMIFY_TABLES: [&str; 8] = [
     "appearance",
-    "display",
     "icons",
     "homescreen",
     "lockscreen",
     "wm",
-    "bootloader",
     "statusbar",
     "dock",
-    "keyboard",
     "startmenu",
 ];
-pub const ACCESSIBILITY_TABLES: [&str; 1] = ["accessibility"];
+/// settings.db holds every other setting: how the system behaves.
+pub const SETTINGS_TABLES: [&str; 4] = ["display", "keyboard", "bootloader", "accessibility"];
+/// Retired database. Its rows are moved into settings.db and the file is removed.
+pub const LEGACY_ACCESSIBILITY_DATABASE: &str = "accessibility.db";
 
 #[derive(Debug, Error)]
 pub enum DatabaseError {
@@ -49,7 +50,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const VAMIFY_DEFAULTS: [DefaultSetting; 52] = [
+const ALL_DEFAULTS: [DefaultSetting; 57] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -362,9 +363,7 @@ const VAMIFY_DEFAULTS: [DefaultSetting; 52] = [
         value: "super",
         value_type: "string",
     },
-];
 
-const ACCESSIBILITY_DEFAULTS: [DefaultSetting; 5] = [
     DefaultSetting {
         table: "accessibility",
         key: "high_contrast",
@@ -404,7 +403,7 @@ pub fn is_core_database(name: &str) -> bool {
 pub fn tables_for_database(name: &str) -> &'static [&'static str] {
     match name {
         VAMIFY_DATABASE => &VAMIFY_TABLES,
-        ACCESSIBILITY_DATABASE => &ACCESSIBILITY_TABLES,
+        SETTINGS_DATABASE => &SETTINGS_TABLES,
         _ => &[],
     }
 }
@@ -412,8 +411,8 @@ pub fn tables_for_database(name: &str) -> &'static [&'static str] {
 pub fn database_for_table(table: &str) -> Option<&'static str> {
     if VAMIFY_TABLES.contains(&table) {
         Some(VAMIFY_DATABASE)
-    } else if ACCESSIBILITY_TABLES.contains(&table) {
-        Some(ACCESSIBILITY_DATABASE)
+    } else if SETTINGS_TABLES.contains(&table) {
+        Some(SETTINGS_DATABASE)
     } else {
         None
     }
@@ -432,7 +431,7 @@ pub fn initialize_database(
 
     if seed_defaults {
         let defaults = defaults_for_database(database);
-        for setting in defaults {
+        for setting in &defaults {
             let sql = format!(
                 "INSERT OR IGNORE INTO {} (setting_key, value, value_type) VALUES (?1, ?2, ?3)",
                 quote_identifier(setting.table)
@@ -441,6 +440,76 @@ pub fn initialize_database(
         }
     }
 
+    Ok(())
+}
+
+/// Moves settings out of the old layout into settings.db, once.
+/// Old layout: accessibility.db, plus display, keyboard and bootloader tables inside vamify.db.
+/// Values already in settings.db win; old values win over factory defaults.
+pub fn migrate_legacy_databases(directory: &Path) -> Result<(), DatabaseError> {
+    let legacy_accessibility = directory.join(LEGACY_ACCESSIBILITY_DATABASE);
+    let vamify = directory.join(VAMIFY_DATABASE);
+    let moved_from_vamify = ["display", "keyboard", "bootloader"];
+
+    let vamify_has_legacy = vamify.is_file()
+        && list_tables(&vamify)?
+            .iter()
+            .any(|table| moved_from_vamify.contains(&table.as_str()));
+    if !legacy_accessibility.is_file() && !vamify_has_legacy {
+        return Ok(());
+    }
+
+    let target = directory.join(SETTINGS_DATABASE);
+    let connection = Connection::open(&target)?;
+    ensure_schema(&connection, SETTINGS_DATABASE)?;
+    let copy = |source: &Path, tables: &[&str]| -> Result<(), DatabaseError> {
+        let source_connection = open_read_only(source)?;
+        let existing = list_tables(source)?;
+        for table in tables {
+            if !existing.iter().any(|name| name == table) {
+                continue;
+            }
+            let sql = format!(
+                "SELECT setting_key, value, value_type FROM {}",
+                quote_identifier(table)
+            );
+            let mut statement = source_connection.prepare(&sql)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            let insert = format!(
+                "INSERT OR IGNORE INTO {} (setting_key, value, value_type) VALUES (?1, ?2, ?3)",
+                quote_identifier(table)
+            );
+            for (key, value, value_type) in rows {
+                connection.execute(&insert, (&key, &value, &value_type))?;
+            }
+        }
+        Ok(())
+    };
+    if legacy_accessibility.is_file() {
+        copy(&legacy_accessibility, &["accessibility"])?;
+    }
+    if vamify_has_legacy {
+        copy(&vamify, &moved_from_vamify)?;
+    }
+    drop(connection);
+
+    if vamify_has_legacy {
+        let connection = Connection::open(&vamify)?;
+        for table in moved_from_vamify {
+            connection.execute_batch(&format!("DROP TABLE IF EXISTS {}", quote_identifier(table)))?;
+        }
+    }
+    if legacy_accessibility.is_file() {
+        fs::remove_file(&legacy_accessibility)?;
+    }
     Ok(())
 }
 
@@ -520,9 +589,8 @@ pub fn read_all_settings(path: &Path) -> Result<Vec<Setting>, DatabaseError> {
 }
 
 pub fn setting_from_default(table: &str, key: &str) -> Option<(&'static str, &'static str)> {
-    VAMIFY_DEFAULTS
+    ALL_DEFAULTS
         .iter()
-        .chain(ACCESSIBILITY_DEFAULTS.iter())
         .find(|setting| setting.table == table && setting.key == key)
         .map(|setting| (setting.value, setting.value_type))
 }
@@ -970,12 +1038,12 @@ pub fn required_database_tables(database: &str) -> &'static [&'static str] {
     tables_for_database(database)
 }
 
-fn defaults_for_database(database: &str) -> &'static [DefaultSetting] {
-    match database {
-        VAMIFY_DATABASE => &VAMIFY_DEFAULTS,
-        ACCESSIBILITY_DATABASE => &ACCESSIBILITY_DEFAULTS,
-        _ => &[],
-    }
+fn defaults_for_database(database: &str) -> Vec<DefaultSetting> {
+    ALL_DEFAULTS
+        .iter()
+        .filter(|setting| database_for_table(setting.table) == Some(database))
+        .copied()
+        .collect()
 }
 
 fn quote_identifier(identifier: &str) -> String {
@@ -1001,7 +1069,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 52);
+        assert_eq!(settings.len(), 43);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
@@ -1011,14 +1079,52 @@ mod tests {
     }
 
     #[test]
+    fn legacy_layout_is_migrated_into_settings_db() {
+        let directory = tempdir().unwrap();
+        let old_a11y = directory.path().join(LEGACY_ACCESSIBILITY_DATABASE);
+        let connection = Connection::open(&old_a11y).unwrap();
+        ensure_setting_table(&connection, "accessibility").unwrap();
+        connection
+            .execute("INSERT INTO accessibility VALUES ('cursor_size', '3', 'integer')", [])
+            .unwrap();
+        drop(connection);
+        let vamify = directory.path().join(VAMIFY_DATABASE);
+        let connection = Connection::open(&vamify).unwrap();
+        ensure_setting_table(&connection, "keyboard").unwrap();
+        ensure_setting_table(&connection, "appearance").unwrap();
+        connection
+            .execute("INSERT INTO keyboard VALUES ('layout', 'fr', 'string')", [])
+            .unwrap();
+        drop(connection);
+
+        migrate_legacy_databases(directory.path()).unwrap();
+        assert!(!old_a11y.exists());
+        let settings = directory.path().join(SETTINGS_DATABASE);
+        initialize_database(&settings, SETTINGS_DATABASE, true).unwrap();
+        let all = read_all_settings(&settings).unwrap();
+        let get = |t: &str, k: &str| {
+            all.iter().find(|s| s.table == t && s.key == k).map(|s| s.value.clone())
+        };
+        assert_eq!(get("accessibility", "cursor_size").as_deref(), Some("3"));
+        assert_eq!(get("keyboard", "layout").as_deref(), Some("fr"));
+        assert_eq!(get("display", "scale").as_deref(), Some("1.0"));
+        let left = list_tables(&vamify).unwrap();
+        assert_eq!(left, vec!["appearance"]);
+        // running again changes nothing
+        migrate_legacy_databases(directory.path()).unwrap();
+    }
+
+    #[test]
     fn read_only_database_can_be_checked_without_writing() {
         let directory = tempdir().unwrap();
-        let path = directory.path().join(ACCESSIBILITY_DATABASE);
-        initialize_database(&path, ACCESSIBILITY_DATABASE, true).unwrap();
+        let path = directory.path().join(SETTINGS_DATABASE);
+        initialize_database(&path, SETTINGS_DATABASE, true).unwrap();
         let mut permissions = fs::metadata(&path).unwrap().permissions();
         permissions.set_readonly(true);
         fs::set_permissions(&path, permissions).unwrap();
-        assert_eq!(list_tables(&path).unwrap(), vec!["accessibility"]);
+        let mut tables = list_tables(&path).unwrap();
+        tables.sort();
+        assert_eq!(tables, vec!["accessibility", "bootloader", "display", "keyboard"]);
     }
 
     #[test]
@@ -1065,7 +1171,7 @@ mod tests {
         }
         for (v, ok) in [("0.5", false), ("0.75", true), ("1.25", true), ("3", true), ("3.5", false), ("big", false)] {
             assert_eq!(
-                write_user_setting(&paths, VAMIFY_DATABASE, "display", "scale", v).is_ok(),
+                write_user_setting(&paths, SETTINGS_DATABASE, "display", "scale", v).is_ok(),
                 ok,
                 "display.scale = {v}"
             );

@@ -168,11 +168,18 @@ All databases under `settings/apps/` are discovered, displayed, and layered
 the same way as core settings databases. App setting commands require
 `--database` because app tables are owned by the app.
 
+Two core databases:
+
+- `vamify.db` is customization only (how the system looks): `appearance`, `icons`, `homescreen`, `lockscreen`, `wm`, `statusbar`, `dock`, `startmenu`.
+- `settings.db` holds every other setting (how it behaves): `display`, `keyboard`, `bootloader`, `accessibility`.
+
+`accessibility.db` is gone. Its values, and the `display`, `keyboard` and `bootloader` tables that used to live in `vamify.db`, are moved into `settings.db` automatically the first time any `vamorasys` command runs.
+
 The `vamify.db` database includes `statusbar.size`, `statusbar.transparency`,
 `dock.position`, and an `icons` table. `statusbar.size` defaults to 30 px and
 accepts any value from 29 px up, with no maximum. For comparison, a standard Windows 10/11
-taskbar is usually about 48 px at 100% display scaling. Icon settings include
-`display.scale` (1.0 = 100%), `icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
+taskbar is usually about 48 px at 100% display scaling. `display.scale` (1.0 = 100%, in `settings.db`) is the display scale. Icon settings include
+`icons.corner_radius`, `icons.style`, `icons.bg_color`, `icons.stroke`, and
 `icons.stroke_color`. The supported icon styles are `normal`, `light`, `dark`,
 and `single_color`; colors accept any standard `#RGB`, `#RGBA`, `#RRGGBB`, or
 `#RRGGBBAA` value.

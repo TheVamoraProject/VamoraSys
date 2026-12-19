@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 
 const NAME: &str = "service.vamora.sys";
 const PATH: &str = "/service/vamora/sys";
-const DATABASES: [&str; 2] = ["vamify.db", "accessibility.db"];
+const DATABASES: [&str; 2] = ["vamify.db", "settings.db"];
 
 type Settings = BTreeMap<String, String>;
 type Fingerprint = Vec<(PathBuf, Option<SystemTime>, u64)>;
