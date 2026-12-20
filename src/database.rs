@@ -20,7 +20,7 @@ pub const VAMIFY_TABLES: [&str; 8] = [
     "startmenu",
 ];
 /// settings.db holds every other setting: how the system behaves.
-pub const SETTINGS_TABLES: [&str; 4] = ["display", "keyboard", "bootloader", "accessibility"];
+pub const SETTINGS_TABLES: [&str; 5] = ["display", "keyboard", "bootloader", "accessibility", "sound"];
 /// Retired database. Its rows are moved into settings.db and the file is removed.
 pub const LEGACY_ACCESSIBILITY_DATABASE: &str = "accessibility.db";
 
@@ -50,7 +50,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 57] = [
+const ALL_DEFAULTS: [DefaultSetting; 62] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -394,6 +394,36 @@ const ALL_DEFAULTS: [DefaultSetting; 57] = [
         value: "false",
         value_type: "boolean",
     },
+    DefaultSetting {
+        table: "sound",
+        key: "mode",
+        value: "sound",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "sound",
+        key: "notification_sounds",
+        value: "true",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "sound",
+        key: "touch_sounds",
+        value: "false",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "sound",
+        key: "touch_vibration",
+        value: "true",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "sound",
+        key: "vibration_intensity",
+        value: "50",
+        value_type: "integer",
+    },
 ];
 
 pub fn is_core_database(name: &str) -> bool {
@@ -703,6 +733,10 @@ pub fn validate_setting_value(
             invalid("contains characters that are not valid in an XKB value")
         }
         ("accessibility", "cursor_size") => bounded_integer(value, 1, 4, table, key),
+        ("sound", "mode") if !matches!(value, "sound" | "vibrate" | "silent") => {
+            invalid("must be one of: sound, vibrate, silent")
+        }
+        ("sound", "vibration_intensity") => bounded_integer(value, 1, 100, table, key),
         _ => Ok(value_type),
     }
 }
@@ -1079,6 +1113,22 @@ mod tests {
     }
 
     #[test]
+    fn sound_settings_are_registered_and_validated() {
+        let ok = |k: &str, v: &str| validate_setting_value(SETTINGS_DATABASE, "sound", k, v).is_ok();
+        assert!(ok("mode", "vibrate") && ok("mode", "silent") && ok("mode", "sound"));
+        assert!(!ok("mode", "loud"));
+        assert!(ok("vibration_intensity", "1") && ok("vibration_intensity", "100"));
+        assert!(!ok("vibration_intensity", "0") && !ok("vibration_intensity", "101"));
+        assert!(!ok("no_such_key", "1"));
+        let directory = tempdir().unwrap();
+        let path = directory.path().join(SETTINGS_DATABASE);
+        initialize_database(&path, SETTINGS_DATABASE, true).unwrap();
+        let settings = read_all_settings(&path).unwrap();
+        assert!(settings.iter().any(|s| s.table == "sound" && s.key == "mode" && s.value == "sound"));
+        assert_eq!(settings.iter().filter(|s| s.table == "sound").count(), 5);
+    }
+
+    #[test]
     fn legacy_layout_is_migrated_into_settings_db() {
         let directory = tempdir().unwrap();
         let old_a11y = directory.path().join(LEGACY_ACCESSIBILITY_DATABASE);
@@ -1124,7 +1174,7 @@ mod tests {
         fs::set_permissions(&path, permissions).unwrap();
         let mut tables = list_tables(&path).unwrap();
         tables.sort();
-        assert_eq!(tables, vec!["accessibility", "bootloader", "display", "keyboard"]);
+        assert_eq!(tables, vec!["accessibility", "bootloader", "display", "keyboard", "sound"]);
     }
 
     #[test]
