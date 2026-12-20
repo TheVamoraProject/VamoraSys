@@ -20,7 +20,20 @@ pub const VAMIFY_TABLES: [&str; 8] = [
     "startmenu",
 ];
 /// settings.db holds every other setting: how the system behaves.
-pub const SETTINGS_TABLES: [&str; 5] = ["display", "keyboard", "bootloader", "accessibility", "sound"];
+pub const SETTINGS_TABLES: [&str; 11] = [
+    "display",
+    "keyboard",
+    "bootloader",
+    "accessibility",
+    "sound",
+    // first-boot setup choices
+    "region",
+    "updates",
+    "ai",
+    "screentime",
+    "security",
+    "privacy",
+];
 /// Retired database. Its rows are moved into settings.db and the file is removed.
 pub const LEGACY_ACCESSIBILITY_DATABASE: &str = "accessibility.db";
 
@@ -50,7 +63,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 62] = [
+const ALL_DEFAULTS: [DefaultSetting; 69] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -424,6 +437,48 @@ const ALL_DEFAULTS: [DefaultSetting; 62] = [
         value: "50",
         value_type: "integer",
     },
+    DefaultSetting {
+        table: "region",
+        key: "country",
+        value: "",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "updates",
+        key: "auto_install",
+        value: "true",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "ai",
+        key: "vano_enabled",
+        value: "false",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "ai",
+        key: "key_enabled",
+        value: "false",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "screentime",
+        key: "enabled",
+        value: "false",
+        value_type: "boolean",
+    },
+    DefaultSetting {
+        table: "security",
+        key: "biometrics",
+        value: "none",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "privacy",
+        key: "notice_reviewed",
+        value: "false",
+        value_type: "boolean",
+    },
 ];
 
 pub fn is_core_database(name: &str) -> bool {
@@ -737,6 +792,12 @@ pub fn validate_setting_value(
             invalid("must be one of: sound, vibrate, silent")
         }
         ("sound", "vibration_intensity") => bounded_integer(value, 1, 100, table, key),
+        ("region", "country") if !(value.is_empty() || (value.len() == 2 && value.bytes().all(|c| c.is_ascii_uppercase()))) => {
+            invalid("must be a two-letter ISO country code such as DZ, or empty")
+        }
+        ("security", "biometrics") if !matches!(value, "none" | "howdy" | "fingerprint") => {
+            invalid("must be one of: none, howdy, fingerprint")
+        }
         _ => Ok(value_type),
     }
 }
@@ -1174,7 +1235,7 @@ mod tests {
         fs::set_permissions(&path, permissions).unwrap();
         let mut tables = list_tables(&path).unwrap();
         tables.sort();
-        assert_eq!(tables, vec!["accessibility", "bootloader", "display", "keyboard", "sound"]);
+        assert_eq!(tables, vec!["accessibility", "ai", "bootloader", "display", "keyboard", "privacy", "region", "screentime", "security", "sound", "updates"]);
     }
 
     #[test]
@@ -1280,5 +1341,24 @@ mod tests {
         assert!(!ok("stroke", "2") && !ok("stroke", "true") && !ok("stroke", "-1"));
         assert!(ok("stroke_color", "#7dd3fc") && ok("stroke_color", "#7dd3fcaa"));
         assert!(!ok("stroke_color", "7dd3fc") && !ok("stroke_color", "red"));
+    }
+
+    #[test]
+    fn first_boot_settings_are_registered_and_validated() {
+        for (t, k, ok, bad) in [
+            ("region", "country", "DZ", "dz"),
+            ("security", "biometrics", "howdy", "iris"),
+            ("updates", "auto_install", "false", "maybe"),
+            ("ai", "vano_enabled", "true", "1"),
+            ("ai", "key_enabled", "true", "yes"),
+            ("screentime", "enabled", "true", "on"),
+            ("privacy", "notice_reviewed", "true", "ok"),
+        ] {
+            assert!(validate_setting_value(SETTINGS_DATABASE, t, k, ok).is_ok(), "{t}.{k}={ok}");
+            assert!(validate_setting_value(SETTINGS_DATABASE, t, k, bad).is_err(), "{t}.{k}={bad}");
+            assert!(database_for_table(t) == Some(SETTINGS_DATABASE));
+        }
+        assert!(validate_setting_value(SETTINGS_DATABASE, "region", "country", "").is_ok());
+        assert!(validate_setting_value(SETTINGS_DATABASE, "display", "scale", "1.25").is_ok());
     }
 }

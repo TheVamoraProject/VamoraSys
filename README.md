@@ -171,7 +171,7 @@ the same way as core settings databases. App setting commands require
 Two core databases:
 
 - `vamify.db` is customization only (how the system looks): `appearance`, `icons`, `homescreen`, `lockscreen`, `wm`, `statusbar`, `dock`, `startmenu`.
-- `settings.db` holds every other setting (how it behaves): `display`, `keyboard`, `bootloader`, `accessibility`.
+- `settings.db` holds every other setting (how it behaves): `display`, `keyboard`, `bootloader`, `accessibility`, `sound`, plus the first-boot choices `region`, `updates`, `ai`, `screentime`, `security` and `privacy`.
 
 `accessibility.db` is gone. Its values, and the `display`, `keyboard` and `bootloader` tables that used to live in `vamify.db`, are moved into `settings.db` automatically the first time any `vamorasys` command runs.
 
