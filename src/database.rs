@@ -63,7 +63,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 69] = [
+const ALL_DEFAULTS: [DefaultSetting; 72] = [
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -75,6 +75,12 @@ const ALL_DEFAULTS: [DefaultSetting; 69] = [
         key: "accent_color",
         value: "#2563eb",
         value_type: "string",
+    },
+    DefaultSetting {
+        table: "appearance",
+        key: "osbanner",
+        value: "0",
+        value_type: "integer",
     },
     DefaultSetting {
         table: "appearance",
@@ -200,6 +206,19 @@ const ALL_DEFAULTS: [DefaultSetting; 69] = [
         table: "homescreen",
         key: "icon_size",
         value: "48",
+        value_type: "integer",
+    },
+    // idle time before locking (0 = never), then before the screen goes off
+    DefaultSetting {
+        table: "lockscreen",
+        key: "idle_seconds",
+        value: "300",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "screen_off_seconds",
+        value: "30",
         value_type: "integer",
     },
     DefaultSetting {
@@ -733,6 +752,9 @@ pub fn validate_setting_value(
         {
             invalid("must be a #RRGGBB or #RRGGBBAA color")
         }
+        ("appearance", "osbanner") if !matches!(value, "0" | "1") => {
+            invalid("must be 0 or 1")
+        }
         ("appearance", "panel_style") if !matches!(value, "normal" | "blur" | "tint" | "accent") => {
             invalid("must be one of: normal, blur, tint, accent")
         }
@@ -754,6 +776,7 @@ pub fn validate_setting_value(
             invalid("must use the WIDTHxHEIGHT format, for example 4x6")
         }
         ("homescreen", "icon_size") => bounded_integer(value, 16, 256, table, key),
+        ("lockscreen", "idle_seconds" | "screen_off_seconds") => min_integer(value, 0, table, key),
         ("lockscreen", "clock_style") if !matches!(value, "digital" | "analog") => {
             invalid("must be one of: digital, analog")
         }
@@ -1164,9 +1187,12 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 43);
+        assert_eq!(settings.len(), 46);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
+        }));
+        assert!(settings.iter().any(|setting| {
+            setting.table == "appearance" && setting.key == "osbanner" && setting.value == "0"
         }));
         assert!(settings.iter().any(|setting| {
             setting.table == "icons" && setting.key == "style" && setting.value == "normal"
@@ -1299,6 +1325,14 @@ mod tests {
             "#7c3aed",
         )
         .is_ok());
+        // appearance.osbanner is a plain 0/1 toggle with no GUI control
+        for (v, ok) in [("0", true), ("1", true), ("2", false), ("-1", false), ("true", false), ("", false)] {
+            assert_eq!(
+                write_user_setting(&paths, VAMIFY_DATABASE, "appearance", "osbanner", v).is_ok(),
+                ok,
+                "appearance.osbanner = {v:?}"
+            );
+        }
     }
 
     #[test]
