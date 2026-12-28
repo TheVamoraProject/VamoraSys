@@ -204,9 +204,9 @@ defines its own settings schema.
 or higher, with no upper limit. Althyn plays the animation with that number.
 
 `appearance.osbanner` (`0` or `1`; default `0`) controls the manufacturer/device intro banner
-in Vamora Settings' About Device page. `0` shows the regular VamoraOS banner immediately; `1`
-enables the two-second device intro before it animates into the VamoraOS banner. It is a
-settings-only option with no GUI toggle.
+in Vamora Settings' About Device page. `0` shows the regular VamoraOS banner with a single
+fade-in when Settings starts; `1` enables the two-second device intro before it animates into
+the VamoraOS banner. It is a settings-only option with no GUI toggle.
 
 `appearance.panel_style` (`normal`, `blur`, `tint` or `accent`; default `tint`) sets how the
 start menu, calendar, notifications, tray, control center and launcher are drawn: solid,
