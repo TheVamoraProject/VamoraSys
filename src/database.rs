@@ -63,7 +63,13 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 72] = [
+const ALL_DEFAULTS: [DefaultSetting; 73] = [
+    DefaultSetting {
+        table: "appearance",
+        key: "cursor_theme",
+        value: "breeze_cursors",
+        value_type: "string",
+    },
     DefaultSetting {
         table: "appearance",
         key: "theme",
@@ -811,6 +817,9 @@ pub fn validate_setting_value(
             invalid("contains characters that are not valid in an XKB value")
         }
         ("accessibility", "cursor_size") => bounded_integer(value, 1, 4, table, key),
+        ("appearance", "cursor_theme") if !crate::cursor::valid_id(value) => {
+            invalid("must be the name of a cursor theme folder")
+        }
         ("sound", "mode") if !matches!(value, "sound" | "vibrate" | "silent") => {
             invalid("must be one of: sound, vibrate, silent")
         }
@@ -1187,7 +1196,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 46);
+        assert_eq!(settings.len(), 47);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));

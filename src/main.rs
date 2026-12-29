@@ -1,4 +1,5 @@
 mod config;
+mod cursor;
 mod database;
 mod device;
 mod device_probe;
@@ -77,6 +78,11 @@ enum Command {
         #[command(subcommand)]
         command: KeyboardCommand,
     },
+    /// Cursor themes: list, choose, install.
+    Cursor {
+        #[command(subcommand)]
+        command: CursorCommand,
+    },
     /// What kind of device this is, how powerful it is, and what apps should do about it.
     Device {
         #[command(subcommand)]
@@ -115,6 +121,22 @@ enum SettingsCommand {
     },
     Databases,
     Tables,
+}
+
+#[derive(Subcommand, Debug)]
+enum CursorCommand {
+    /// Show the active theme and size.
+    Status,
+    /// List installed cursor themes.
+    List,
+    /// Choose a theme by the id shown in `list`.
+    Set { theme: String },
+    /// Choose a size, 1 (normal) to 4 (largest).
+    Size { step: u32 },
+    /// Install a theme folder or .tar archive for this user.
+    Install { source: std::path::PathBuf },
+    /// Remove a theme you installed.
+    Remove { theme: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -197,6 +219,10 @@ fn run(cli: Cli) -> Result<bool, AppError> {
         }
         Command::Keyboard { command } => {
             run_keyboard(&paths, command, cli.json)?;
+            Ok(true)
+        }
+        Command::Cursor { command } => {
+            run_cursor(&paths, command, cli.json)?;
             Ok(true)
         }
         Command::Initialize(args) => {
@@ -952,6 +978,95 @@ fn keyboard_config(paths: &SettingsPaths) -> Result<KeyboardConfig, AppError> {
         options: keyboard_setting(paths, "options")?,
         model: keyboard_setting(paths, "model")?,
     })
+}
+
+fn cursor_setting(paths: &SettingsPaths, table: &str, key: &str) -> Result<String, AppError> {
+    let database = resolve_database(table, None)?;
+    if let Some(value) = effective_value(paths, &database, table, key)? {
+        return Ok(value);
+    }
+    setting_from_default(table, key)
+        .map(|(value, _)| value.to_string())
+        .ok_or_else(|| AppError::Message(format!("setting '{table}.{key}' is missing")))
+}
+
+fn write_cursor_setting(paths: &SettingsPaths, table: &str, key: &str, value: &str) -> Result<(), AppError> {
+    let database = resolve_database(table, None)?;
+    if running_as_root() {
+        write_system_setting(paths, &database, table, key, value)?;
+    } else {
+        write_user_setting(paths, &database, table, key, value)?;
+    }
+    Ok(())
+}
+
+fn run_cursor(paths: &SettingsPaths, command: CursorCommand, json_output: bool) -> Result<(), AppError> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let themes = || cursor::themes(&home, std::path::Path::new("/usr/share/icons"));
+    let mut theme = cursor_setting(paths, "appearance", "cursor_theme")?;
+    let mut step: u32 = cursor_setting(paths, "accessibility", "cursor_size")?.parse().unwrap_or(1);
+
+    match command {
+        CursorCommand::Status => {}
+        CursorCommand::List => {
+            let list = themes();
+            if json_output {
+                let items: Vec<_> = list
+                    .iter()
+                    .map(|t| json!({"id": t.id, "name": t.name, "path": t.path, "user": t.user, "active": t.id == theme}))
+                    .collect();
+                print_json(json!(items));
+            } else {
+                for t in list {
+                    let mark = if t.id == theme { "*" } else { " " };
+                    println!("{mark} {}  ({})", t.id, t.name);
+                }
+            }
+            return Ok(());
+        }
+        CursorCommand::Set { theme: wanted } => {
+            if !themes().iter().any(|t| t.id == wanted) {
+                return Err(AppError::Message(format!(
+                    "no cursor theme '{wanted}'; see `vamorasys cursor list`"
+                )));
+            }
+            write_cursor_setting(paths, "appearance", "cursor_theme", &wanted)?;
+            theme = wanted;
+            cursor::tell_other_toolkits(&home, &theme, cursor::pixels(step));
+        }
+        CursorCommand::Size { step: wanted } => {
+            write_cursor_setting(paths, "accessibility", "cursor_size", &wanted.to_string())?;
+            step = wanted;
+            cursor::tell_other_toolkits(&home, &theme, cursor::pixels(step));
+        }
+        CursorCommand::Install { source } => {
+            let installed = cursor::install(&source, &home).map_err(AppError::Message)?;
+            if json_output {
+                print_json(json!({ "installed": installed }));
+            } else {
+                println!("installed: {}", installed.join(", "));
+            }
+            return Ok(());
+        }
+        CursorCommand::Remove { theme: wanted } => {
+            let list = themes();
+            let Some(found) = list.iter().find(|t| t.id == wanted && t.user) else {
+                return Err(AppError::Message(format!("'{wanted}' is not a theme you installed")));
+            };
+            if wanted == theme {
+                return Err(AppError::Message("that theme is in use; choose another first".to_string()));
+            }
+            std::fs::remove_dir_all(&found.path).map_err(|e| AppError::Message(e.to_string()))?;
+            return Ok(());
+        }
+    }
+
+    if json_output {
+        print_json(json!({"theme": theme, "size": step, "pixels": cursor::pixels(step)}));
+    } else {
+        println!("theme: {theme}\nsize: {step} ({} px)", cursor::pixels(step));
+    }
+    Ok(())
 }
 
 fn keyboard_setting(paths: &SettingsPaths, key: &str) -> Result<String, AppError> {
