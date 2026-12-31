@@ -157,7 +157,7 @@ const ALL_DEFAULTS: [DefaultSetting; 73] = [
     DefaultSetting {
         table: "icons",
         key: "corner_radius",
-        value: "25",
+        value: "44",
         value_type: "integer",
     },
     DefaultSetting {
@@ -254,7 +254,7 @@ const ALL_DEFAULTS: [DefaultSetting; 73] = [
     DefaultSetting {
         table: "startmenu",
         key: "animation",
-        value: "1",
+        value: "7",
         value_type: "integer",
     },
     DefaultSetting {
