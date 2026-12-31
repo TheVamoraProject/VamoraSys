@@ -193,7 +193,7 @@ const ALL_DEFAULTS: [DefaultSetting; 73] = [
     DefaultSetting {
         table: "homescreen",
         key: "grid",
-        value: "4x6",
+        value: "13x6",
         value_type: "string",
     },
     DefaultSetting {
