@@ -6,7 +6,7 @@ set -euo pipefail
 # the target does not already have one.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SYSTEM_ROOT="${VAMORASYS_SYSTEM_ROOT:-../etc/VamoraSys}"
+SYSTEM_ROOT="${VAMORASYS_SYSTEM_ROOT:-/etc/VamoraSys}"
 BINARY_PATH="${VAMORASYS_BINARY:-/usr/local/bin/vamorasys}"
 
 if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
