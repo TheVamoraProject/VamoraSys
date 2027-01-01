@@ -63,7 +63,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 73] = [
+const ALL_DEFAULTS: [DefaultSetting; 80] = [
     DefaultSetting {
         table: "appearance",
         key: "cursor_theme",
@@ -215,6 +215,48 @@ const ALL_DEFAULTS: [DefaultSetting; 73] = [
         value_type: "integer",
     },
     // idle time before locking (0 = never), then before the screen goes off
+    DefaultSetting {
+        table: "lockscreen",
+        key: "clock_font",
+        value: "default",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "clock",
+        value: "1",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "date",
+        value: "1",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "date_format",
+        value: "default",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "shortcuts",
+        value: "1",
+        value_type: "integer",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "shortcut_left",
+        value: "flashlight",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "lockscreen",
+        key: "shortcut_right",
+        value: "camera",
+        value_type: "string",
+    },
     DefaultSetting {
         table: "lockscreen",
         key: "idle_seconds",
@@ -783,6 +825,7 @@ pub fn validate_setting_value(
         }
         ("homescreen", "icon_size") => bounded_integer(value, 16, 256, table, key),
         ("lockscreen", "idle_seconds" | "screen_off_seconds") => min_integer(value, 0, table, key),
+        ("lockscreen", "clock" | "date" | "shortcuts") if !matches!(value, "0" | "1") => invalid("must be 0 or 1"),
         ("lockscreen", "clock_style") if !matches!(value, "digital" | "analog") => {
             invalid("must be one of: digital, analog")
         }
@@ -1196,7 +1239,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 47);
+        assert_eq!(settings.len(), 54);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
