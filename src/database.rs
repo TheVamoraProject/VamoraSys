@@ -9,7 +9,7 @@ pub const VAMIFY_DATABASE: &str = "vamify.db";
 pub const SETTINGS_DATABASE: &str = "settings.db";
 pub const CORE_DATABASES: [&str; 2] = [VAMIFY_DATABASE, SETTINGS_DATABASE];
 /// vamify.db holds customization only: how the system looks.
-pub const VAMIFY_TABLES: [&str; 8] = [
+pub const VAMIFY_TABLES: [&str; 9] = [
     "appearance",
     "icons",
     "homescreen",
@@ -18,6 +18,7 @@ pub const VAMIFY_TABLES: [&str; 8] = [
     "statusbar",
     "dock",
     "startmenu",
+    "notifications",
 ];
 /// settings.db holds every other setting: how the system behaves.
 pub const SETTINGS_TABLES: [&str; 11] = [
@@ -63,7 +64,7 @@ struct DefaultSetting {
     value_type: &'static str,
 }
 
-const ALL_DEFAULTS: [DefaultSetting; 80] = [
+const ALL_DEFAULTS: [DefaultSetting; 81] = [
     DefaultSetting {
         table: "appearance",
         key: "cursor_theme",
@@ -327,6 +328,12 @@ const ALL_DEFAULTS: [DefaultSetting; 80] = [
         table: "wm",
         key: "focus_mode",
         value: "click",
+        value_type: "string",
+    },
+    DefaultSetting {
+        table: "notifications",
+        key: "position",
+        value: "top-right",
         value_type: "string",
     },
     DefaultSetting {
@@ -829,6 +836,9 @@ pub fn validate_setting_value(
         ("lockscreen", "clock_style") if !matches!(value, "digital" | "analog") => {
             invalid("must be one of: digital, analog")
         }
+        ("notifications", "position") if !matches!(value, "top-right" | "top-left" | "top-center") => {
+            invalid("must be one of: top-right, top-left, top-center")
+        }
         ("wm", "focus_mode") if !matches!(value, "click" | "sloppy" | "focus") => {
             invalid("must be one of: click, sloppy, focus")
         }
@@ -1239,7 +1249,7 @@ mod tests {
         expected.sort();
         assert_eq!(tables, expected);
         let settings = read_all_settings(&path).unwrap();
-        assert_eq!(settings.len(), 54);
+        assert_eq!(settings.len(), 55);
         assert!(settings.iter().any(|setting| {
             setting.table == "statusbar" && setting.key == "size" && setting.value == "30"
         }));
@@ -1408,6 +1418,13 @@ mod tests {
             assert!(error.contains("WIDTHxHEIGHT"), "{bad}: {error}");
             assert!(!error.contains("from 1 to 12"), "{bad}: {error}");
         }
+    }
+
+    #[test]
+    fn notification_position_is_validated() {
+        let ok = |v: &str| validate_setting_value(VAMIFY_DATABASE, "notifications", "position", v).is_ok();
+        assert!(ok("top-right") && ok("top-left") && ok("top-center"));
+        assert!(!ok("bottom-right") && !ok("center") && !ok(""));
     }
 
     #[test]
