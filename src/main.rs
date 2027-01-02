@@ -398,6 +398,24 @@ fn settings_get(
     Ok(())
 }
 
+/// Asks vamorasysd to re-read and announce the change immediately, so apps
+/// holding a D-Bus listener react in the same frame instead of waiting for the
+/// daemon's file watcher. No-op when the daemon is not running.
+fn notify_daemon() {
+    // Fire and forget: waiting for the reply would make every `settings set`
+    // block on the daemon's full reload (it spawns dump commands). The signal
+    // reaches listeners as soon as the daemon processes our message.
+    let Ok(conn) = zbus::blocking::Connection::session() else { return };
+    let msg = zbus::Message::method_call("/service/vamora/sys", "Reload")
+        .and_then(|b| b.destination("service.vamora.sys"))
+        .and_then(|b| b.interface("service.vamora.sys"))
+        .and_then(|b| b.with_flags(zbus::message::Flags::NoReplyExpected))
+        .and_then(|b| b.build(&()));
+    if let Ok(msg) = msg {
+        let _ = conn.send(&msg);
+    }
+}
+
 fn settings_set(
     paths: &SettingsPaths,
     qualified_key: &str,
@@ -414,6 +432,7 @@ fn settings_set(
         write_user_setting(paths, &database, table, key, value)?;
     }
     let scope = if system_scope { "system" } else { "user" };
+    notify_daemon();
 
     if json_output {
         print_json(json!({
@@ -449,6 +468,7 @@ fn settings_reset(
     };
     let effective = effective_value(paths, &database, table, key)?;
     let scope = if system_scope { "system" } else { "user" };
+    notify_daemon();
 
     if json_output {
         print_json(json!({
@@ -997,6 +1017,7 @@ fn write_cursor_setting(paths: &SettingsPaths, table: &str, key: &str, value: &s
     } else {
         write_user_setting(paths, &database, table, key, value)?;
     }
+    notify_daemon();
     Ok(())
 }
 
@@ -1084,6 +1105,7 @@ fn write_keyboard_setting(paths: &SettingsPaths, key: &str, value: &str) -> Resu
     } else {
         write_user_setting(paths, SETTINGS_DATABASE, "keyboard", key, value)?;
     }
+    notify_daemon();
     Ok(())
 }
 

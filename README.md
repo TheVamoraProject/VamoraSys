@@ -259,8 +259,11 @@ changes (including from `vamorasys settings set`), and tells apps.
 - Session D-Bus: name `service.vamora.sys`, path `/service/vamora/sys`
 - `Get(key) -> s` (`"table.key"`, e.g. `appearance.panel_style`; also `device.form_factor`; `""` if unset)
 - `Has(key) -> b`, `GetAll() -> a{ss}`, `Reload()`
+- `Reload()` re-reads the databases and emits `Changed` for every key whose value moved
 - signal `Changed(key, value)`; `key = "*"` means "re-read everything"
-- Writing stays with the CLI. The CLI and its output are unchanged, so older apps keep working.
+- Writing stays with the CLI. After a successful `settings set` / `settings reset` the CLI
+  sends `Reload` to the daemon (fire-and-forget), so listeners react right away; the daemon
+  still watches the files as a fallback for writes made by other tools.
 - Apps that can't reach the daemon fall back to the CLI automatically.
 
 ```sh

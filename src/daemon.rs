@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 const NAME: &str = "service.vamora.sys";
@@ -26,6 +26,7 @@ type Fingerprint = Vec<(PathBuf, Option<SystemTime>, u64)>;
 
 struct Service {
     state: Arc<Mutex<Settings>>,
+    conn: Arc<OnceLock<zbus::blocking::Connection>>,
 }
 
 #[zbus::interface(name = "service.vamora.sys")]
@@ -42,9 +43,16 @@ impl Service {
         self.state.lock().unwrap().clone()
     }
 
+    /// Re-read every setting now and announce the differences. The CLI calls
+    /// this right after writing, so apps react immediately instead of waiting
+    /// for the file poller below.
     fn reload(&self) {
         let fresh = load();
-        *self.state.lock().unwrap() = fresh;
+        if let Some(conn) = self.conn.get() {
+            commit(&self.state, conn, fresh);
+        } else {
+            *self.state.lock().unwrap() = fresh;
+        }
     }
 }
 
@@ -132,11 +140,25 @@ fn announce(conn: &zbus::blocking::Connection, key: &str, value: &str) {
     let _ = conn.emit_signal(None::<&str>, PATH, NAME, "Changed", &(key, value));
 }
 
+/// Replace the cached settings and emit Changed for every key that moved.
+fn commit(state: &Arc<Mutex<Settings>>, conn: &zbus::blocking::Connection, fresh: Settings) {
+    let old = std::mem::replace(&mut *state.lock().unwrap(), fresh.clone());
+    for (key, value) in &fresh {
+        if old.get(key) != Some(value) {
+            announce(conn, key, value);
+        }
+    }
+    for key in old.keys().filter(|k| !fresh.contains_key(*k)) {
+        announce(conn, key, "");
+    }
+}
+
 fn main() {
     let state = Arc::new(Mutex::new(load()));
+    let conn_slot = Arc::new(OnceLock::new());
     let built = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.name(NAME))
-        .and_then(|b| b.serve_at(PATH, Service { state: state.clone() }))
+        .and_then(|b| b.serve_at(PATH, Service { state: state.clone(), conn: conn_slot.clone() }))
         .and_then(|b| b.build());
     let conn = match built {
         Ok(c) => c,
@@ -145,29 +167,21 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let _ = conn_slot.set(conn.clone());
     // Tell clients that started before us to (re)load everything.
     announce(&conn, "*", "");
 
     let dirs = watched_dirs();
     let mut last = fingerprint(&dirs);
     loop {
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(150));
         let now = fingerprint(&dirs);
         if now == last {
             continue;
         }
         // Let a multi-step write finish before reading.
-        std::thread::sleep(Duration::from_millis(120));
+        std::thread::sleep(Duration::from_millis(60));
         last = fingerprint(&dirs);
-        let fresh = load();
-        let old = std::mem::replace(&mut *state.lock().unwrap(), fresh.clone());
-        for (key, value) in &fresh {
-            if old.get(key) != Some(value) {
-                announce(&conn, key, value);
-            }
-        }
-        for key in old.keys().filter(|k| !fresh.contains_key(*k)) {
-            announce(&conn, key, "");
-        }
+        commit(&state, &conn, load());
     }
 }
